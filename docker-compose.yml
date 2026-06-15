@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  chroma:
+    image: ghcr.io/chroma-core/chroma:latest
+    container_name: chroma_db
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/chroma/data
+    environment:
+      - PERSIST_DIRECTORY=/chroma/data
+    restart: unless-stopped
+
+volumes:
+  chroma_data:
+    driver: local

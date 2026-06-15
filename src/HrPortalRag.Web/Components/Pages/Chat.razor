@@ -1,0 +1,227 @@
+@page "/chat"
+@rendermode InteractiveServer
+@inject HrPortalRag.Web.Services.RagService RagService
+@using Markdig
+
+<PageTitle>HR Portal Assistant</PageTitle>
+
+<div class="chat-wrapper">
+    <div class="chat-header">
+        <h5 class="mb-0">HR Portal API Assistant</h5>
+        <small class="text-muted">Powered by Qwen3 + ChromaDB</small>
+    </div>
+
+    <div class="chat-messages" id="chat-messages">
+        @if (messages.Count == 0)
+        {
+            <div class="empty-state text-muted">
+                Ask anything about the HR Portal API — endpoints, data models, authentication, leave applications, and more.
+            </div>
+        }
+
+        @foreach (var msg in messages)
+        {
+            <div class="message-row @(msg.IsUser ? "user-row" : "bot-row")">
+                <div class="message-bubble @(msg.IsUser ? "user-bubble" : "bot-bubble")">
+                    @if (msg.IsUser)
+                    {
+                        @msg.Text
+                    }
+                    else
+                    {
+                        @((MarkupString)Markdown.ToHtml(msg.Text, _mdPipeline))
+                    }
+                </div>
+            </div>
+        }
+
+        @if (isLoading)
+        {
+            <div class="message-row bot-row">
+                <div class="message-bubble bot-bubble thinking">
+                    <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+                    Thinking...
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="chat-input-row">
+        <input class="form-control"
+               @bind="inputText"
+               @bind:event="oninput"
+               @onkeydown="HandleKeyDown"
+               placeholder="Ask about the HR Portal API..."
+               disabled="@isLoading" />
+        <button class="btn btn-primary ms-2"
+                @onclick="SendMessage"
+                disabled="@(isLoading || string.IsNullOrWhiteSpace(inputText))">
+            Send
+        </button>
+    </div>
+</div>
+
+@code {
+    private class ChatMessage
+    {
+        public string Text { get; set; } = string.Empty;
+        public bool IsUser { get; init; }
+    }
+
+    private List<ChatMessage> messages = new();
+    private string inputText = string.Empty;
+    private bool isLoading = false;
+    private readonly MarkdownPipeline _mdPipeline = new MarkdownPipelineBuilder()
+        .UseAdvancedExtensions()
+        .Build();
+
+    private async Task SendMessage()
+    {
+        var question = inputText.Trim();
+        if (string.IsNullOrWhiteSpace(question) || isLoading) return;
+
+        messages.Add(new ChatMessage { Text = question, IsUser = true });
+        inputText = string.Empty;
+        isLoading = true;
+        StateHasChanged();
+
+        var botMessage = new ChatMessage { IsUser = false };
+        messages.Add(botMessage);
+
+        try
+        {
+            await foreach (var token in RagService.AskStreamAsync(question))
+            {
+                botMessage.Text += token;
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            botMessage.Text = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+            await SendMessage();
+    }
+}
+
+<style>
+    .chat-wrapper {
+        display: flex;
+        flex-direction: column;
+        height: calc(100vh - 80px);
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 1rem;
+    }
+
+    .chat-header {
+        padding: 0.75rem 1rem;
+        background: #f8f9fa;
+        border: 1px solid #dee2e6;
+        border-radius: 8px 8px 0 0;
+    }
+
+    .chat-messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 1rem;
+        border: 1px solid #dee2e6;
+        border-top: none;
+        background: #fff;
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+    }
+
+    .empty-state {
+        text-align: center;
+        margin-top: 2rem;
+        font-size: 0.9rem;
+    }
+
+    .message-row {
+        display: flex;
+    }
+
+    .user-row {
+        justify-content: flex-end;
+    }
+
+    .bot-row {
+        justify-content: flex-start;
+    }
+
+    .message-bubble {
+        max-width: 75%;
+        padding: 0.6rem 1rem;
+        border-radius: 12px;
+        font-size: 0.92rem;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+
+    .user-bubble {
+        background: #0d6efd;
+        color: #fff;
+        border-bottom-right-radius: 3px;
+    }
+
+    .bot-bubble {
+        background: #f1f3f5;
+        color: #212529;
+        border-bottom-left-radius: 3px;
+    }
+
+    .thinking {
+        color: #6c757d;
+        font-style: italic;
+    }
+
+    .bot-bubble p { margin: 0 0 0.4rem; }
+    .bot-bubble p:last-child { margin-bottom: 0; }
+    .bot-bubble ul, .bot-bubble ol { margin: 0.25rem 0 0.4rem 1.2rem; padding: 0; }
+    .bot-bubble li { margin-bottom: 0.15rem; }
+    .bot-bubble code {
+        background: #e9ecef;
+        border-radius: 3px;
+        padding: 0.1em 0.35em;
+        font-size: 0.85em;
+        font-family: monospace;
+    }
+    .bot-bubble pre {
+        background: #e9ecef;
+        border-radius: 6px;
+        padding: 0.65rem 0.9rem;
+        margin: 0.4rem 0;
+        overflow-x: auto;
+        font-size: 0.84em;
+    }
+    .bot-bubble pre code { background: none; padding: 0; }
+    .bot-bubble h1, .bot-bubble h2, .bot-bubble h3 {
+        margin: 0.5rem 0 0.25rem;
+        font-size: 1rem;
+        font-weight: 600;
+    }
+    .bot-bubble strong { font-weight: 600; }
+    .bot-bubble a { color: #0d6efd; }
+
+    .chat-input-row {
+        display: flex;
+        padding: 0.75rem;
+        border: 1px solid #dee2e6;
+        border-top: none;
+        border-radius: 0 0 8px 8px;
+        background: #f8f9fa;
+    }
+</style>

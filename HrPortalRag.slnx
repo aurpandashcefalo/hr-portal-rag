@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/HrPortalRag.Ingestion/HrPortalRag.Ingestion.csproj" />
+    <Project Path="src/HrPortalRag.Web/HrPortalRag.Web.csproj" />
+  </Folder>
+</Solution>
