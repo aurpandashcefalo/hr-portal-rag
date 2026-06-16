@@ -5,6 +5,7 @@ public class OllamaSettings
     public string BaseUrl { get; init; } = "http://localhost:11434";
     public string EmbeddingModel { get; init; } = "nomic-embed-text";
     public string GenerationModel { get; init; } = "qwen3:1.7b";
+    public string JudgeModel { get; init; } = "llama3.1:8b";
     public int GenerationTimeoutSeconds { get; init; } = 300;
 }
 

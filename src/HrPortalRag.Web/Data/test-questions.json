@@ -1,0 +1,27 @@
+[
+  {
+    "question": "What are all the available leave types in the system, and which leave types do not require a leave balance check before approval?",
+    "referenceAnswer": "The system supports 6 leave types: Casual Leave (1), Sick Leave with Doc (2), Sick Leave w/o Doc (3), Unpaid Leave (4), Maternity Leave (5), and Paternity Leave (6). Leave balance is checked before saving for all types except Maternity Leave, Paternity Leave, and Unpaid Leave — these three do not require sufficient remaining leave balance.",
+    "domain": "Leave"
+  },
+  {
+    "question": "How is maternity leave handled differently from other leave types when it spans multiple calendar months?",
+    "referenceAnswer": "Maternity Leave is never split across months. When other leave types span multiple calendar months, the system automatically splits the application into separate per-month records. However, Maternity Leave spanning multiple months is stored as a single application record. Maternity leave duration is 6 months. Additionally, maternity leave does not require a leave balance check — it is treated as an uncounted leave type with no maximum enforcement applied by the system.",
+    "domain": "Leave"
+  },
+  {
+    "question": "What API endpoint and HTTP method should I use to retrieve detailed information about a specific employee including their profile and team assignments, and what does the response include?",
+    "referenceAnswer": "Use GET /api/Users/{id}/Details with a valid JWT bearer token. This endpoint requires HR or Admin role. The response includes the full UserDto fields (id, name, email, role, joiningDate, isActive, departmentId, etc.), a teams array listing all teams the user belongs to (with team id, name, and isActive), and a profile object containing profile details like designation, displayName, and employeeId. Returns 404 if the user doesn't exist.",
+    "domain": "Users"
+  },
+  {
+    "question": "What are the eligibility criteria for an employee to apply for the skill development fund, and how is the available fund amount calculated?",
+    "referenceAnswer": "An employee must meet three criteria: (1) they must be an active employee with a non-null joining date, (2) they must not have a designation containing 'Trainee', and (3) they must have completed at least 6 months from their joining date (probation period). The available fund is calculated quarterly — the system allocates quarterFundAllocated multiplied by eligibleQuarters. If the employee's permanent date falls in the current year, eligible quarters start from the quarter they became permanent. The total annual fund is quarterFundAllocated multiplied by 4. Applications in Rejected, ClaimRejected, Canceled, CanceledRequestedAfterApproved, and CanceledApprovedAfterInitialApproved statuses are excluded when calculating remaining available fund.",
+    "domain": "SkillDevFund"
+  },
+  {
+    "question": "What are the rules and restrictions for submitting a Work From Home application, and is there an annual limit?",
+    "referenceAnswer": "To submit a Work From Home (type 2) application, an employee must: have remote work enabled (either via personal setting or team setting), belong to at least one team, and the fromDate must not be in the past (unless the user is HR/Admin). There is an annual limit enforced for standard users — calculated as ceil((annualLimit / 12) * workingMonths), capped at the full annual limit. HR/Admin users are exempt from this limit. Duplicate applications overlapping existing Requested or Approved applications for the same date range are rejected. The Work From Home type is hidden from the remote work type list for standard users when the global AdditionalWorkFromHomeAnnualLimit is 0 or less.",
+    "domain": "RemoteWork"
+  }
+]

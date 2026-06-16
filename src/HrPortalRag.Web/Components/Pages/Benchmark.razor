@@ -1,0 +1,265 @@
+@page "/benchmark"
+@rendermode InteractiveServer
+@inject IServiceProvider Services
+@inject HrPortalRag.Web.Services.BenchmarkRunner Runner
+@inject NavigationManager Nav
+@using HrPortalRag.Web.Data
+@using HrPortalRag.Web.Services
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.DependencyInjection
+
+<PageTitle>Benchmark</PageTitle>
+
+<div class="container-fluid" style="max-width: 960px;">
+    <h4 class="mb-3">New Benchmark Run</h4>
+
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="form-label fw-bold">Models</label>
+            @foreach (var m in AvailableModels)
+            {
+                var model = m;
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox"
+                           checked="@IsSelected(selectedModels, model)"
+                           @onchange="() => Toggle(selectedModels, model)" />
+                    <label class="form-check-label">@model</label>
+                </div>
+            }
+        </div>
+
+        <div class="col-md-6">
+            <label class="form-label fw-bold">Temperature</label>
+            @foreach (var t in AvailableTemperatures)
+            {
+                var temp = t;
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox"
+                           checked="@IsSelected(selectedTemperatures, temp)"
+                           @onchange="() => Toggle(selectedTemperatures, temp)" />
+                    <label class="form-check-label">@temp</label>
+                </div>
+            }
+        </div>
+
+        <div class="col-md-6">
+            <label class="form-label fw-bold">Max Tokens</label>
+            @foreach (var t in AvailableMaxTokens)
+            {
+                var tok = t;
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox"
+                           checked="@IsSelected(selectedMaxTokens, tok)"
+                           @onchange="() => Toggle(selectedMaxTokens, tok)" />
+                    <label class="form-check-label">@tok</label>
+                </div>
+            }
+        </div>
+
+        <div class="col-md-6">
+            <label class="form-label fw-bold">TopK (Retrieval)</label>
+            @foreach (var k in AvailableTopK)
+            {
+                var topK = k;
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox"
+                           checked="@IsSelected(selectedTopK, topK)"
+                           @onchange="() => Toggle(selectedTopK, topK)" />
+                    <label class="form-check-label">@topK</label>
+                </div>
+            }
+        </div>
+
+        <div class="col-12">
+            <label class="form-label fw-bold">Chunk Configurations</label>
+            <div class="row">
+                @foreach (var c in AvailableChunkConfigs)
+                {
+                    var chunk = c;
+                    <div class="col-md-4">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox"
+                                   checked="@IsSelected(selectedChunks, chunk)"
+                                   @onchange="() => Toggle(selectedChunks, chunk)" />
+                            <label class="form-check-label">@(chunk == "default-0-0" ? "default (hr-portal-docs)" : chunk)</label>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="col-12">
+            <label class="form-label fw-bold">Questions</label>
+            <p class="mb-0">All (@questionCount questions)</p>
+        </div>
+    </div>
+
+    <div class="mt-3 p-3 bg-light border rounded">
+        <strong>@TotalConfigs</strong> configs &times; <strong>@questionCount</strong> questions = <strong>@(TotalConfigs * questionCount)</strong> runs
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="mt-2 alert alert-danger">@errorMessage</div>
+    }
+
+    <button class="btn btn-primary mt-3" @onclick="StartBenchmark"
+            disabled="@(isRunning || TotalConfigs == 0)">
+        @if (isRunning)
+        {
+            <span class="spinner-border spinner-border-sm me-1"></span>
+            <text>Starting...</text>
+        }
+        else
+        {
+            <text>Run Benchmark</text>
+        }
+    </button>
+
+    @if (activeRunId > 0)
+    {
+        <div class="mt-3 alert alert-info">
+            Benchmark run #@activeRunId started. <a href="/benchmark/results/@activeRunId">View progress</a>
+        </div>
+    }
+
+    @if (recentRuns.Count > 0)
+    {
+        <h5 class="mt-4">Recent Runs</h5>
+        <table class="table table-sm table-striped">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Started</th>
+                    <th>Status</th>
+                    <th>Progress</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in recentRuns)
+                {
+                    <tr>
+                        <td>@r.Id</td>
+                        <td>@r.StartedAt.ToString("g")</td>
+                        <td>
+                            <span class="badge @StatusBadge(r.Status)">@r.Status</span>
+                        </td>
+                        <td>@r.CompletedConfigs / @r.TotalConfigs</td>
+                        <td><a href="/benchmark/results/@r.Id" class="btn btn-sm btn-outline-primary">View</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    private static readonly string[] AvailableModels = ["qwen3:1.7b", "llama3.2", "mistral", "gemma3", "phi4-mini"];
+    private static readonly double[] AvailableTemperatures = [0.0, 0.3, 0.7, 1.0];
+    private static readonly int[] AvailableMaxTokens = [256, 512, 1024];
+    private static readonly int[] AvailableTopK = [3, 5, 10];
+    private static readonly string[] AvailableChunkConfigs =
+    [
+        "default-0-0",
+        "sliding-500-100", "sliding-500-200", "sliding-1000-200", "sliding-1000-300",
+        "sliding-1500-300", "sliding-2000-300", "sliding-2000-500",
+        "recursive-500-100", "recursive-500-200", "recursive-1000-200", "recursive-1000-300",
+        "recursive-1500-300", "recursive-2000-300", "recursive-2000-500"
+    ];
+
+    private HashSet<string> selectedModels = ["qwen3:1.7b"];
+    private HashSet<double> selectedTemperatures = [0.0];
+    private HashSet<int> selectedMaxTokens = [512];
+    private HashSet<int> selectedTopK = [5];
+    private HashSet<string> selectedChunks = ["default-0-0"];
+    private int questionCount;
+    private bool isRunning;
+    private int activeRunId;
+    private string? errorMessage;
+    private List<BenchmarkRun> recentRuns = [];
+
+    private int TotalConfigs => selectedModels.Count * selectedTemperatures.Count
+        * selectedMaxTokens.Count * selectedTopK.Count * selectedChunks.Count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<BenchmarkDbContext>();
+        questionCount = await db.TestQuestions.CountAsync();
+        recentRuns = await db.BenchmarkRuns.OrderByDescending(r => r.Id).Take(10).ToListAsync();
+    }
+
+    private static bool IsSelected<T>(HashSet<T> set, T value) => set.Contains(value);
+
+    private void Toggle<T>(HashSet<T> set, T value)
+    {
+        if (!set.Remove(value)) set.Add(value);
+    }
+
+    private async Task StartBenchmark()
+    {
+        if (TotalConfigs == 0) return;
+        isRunning = true;
+        errorMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            using var scope = Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<BenchmarkDbContext>();
+
+            var run = new BenchmarkRun
+            {
+                StartedAt = DateTime.UtcNow,
+                Status = "Pending",
+                TotalConfigs = TotalConfigs
+            };
+
+            foreach (var model in selectedModels)
+            foreach (var temp in selectedTemperatures)
+            foreach (var maxTok in selectedMaxTokens)
+            foreach (var topK in selectedTopK)
+            foreach (var chunk in selectedChunks)
+            {
+                var parts = chunk.Split('-');
+                run.Configs.Add(new BenchmarkConfig
+                {
+                    Model = model,
+                    Temperature = temp,
+                    MaxTokens = maxTok,
+                    TopK = topK,
+                    ChunkStrategy = parts[0],
+                    ChunkSize = int.Parse(parts[1]),
+                    ChunkOverlap = int.Parse(parts[2])
+                });
+            }
+
+            db.BenchmarkRuns.Add(run);
+            await db.SaveChangesAsync();
+            activeRunId = run.Id;
+
+            _ = Task.Run(() => Runner.RunAsync(run.Id));
+
+            recentRuns = await db.BenchmarkRuns.OrderByDescending(r => r.Id).Take(10).ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Failed to start benchmark: {ex.Message}";
+        }
+        finally
+        {
+            isRunning = false;
+            StateHasChanged();
+        }
+    }
+
+    private static string StatusBadge(string status) => status switch
+    {
+        "Completed" => "bg-success",
+        "Running" => "bg-primary",
+        "Failed" => "bg-danger",
+        "Cancelled" => "bg-warning",
+        _ => "bg-secondary"
+    };
+}

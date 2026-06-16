@@ -1,0 +1,261 @@
+@page "/benchmark/results/{RunId:int}"
+@rendermode InteractiveServer
+@inject HrPortalRag.Web.Data.BenchmarkDbContext Db
+@using HrPortalRag.Web.Data
+@using Microsoft.EntityFrameworkCore
+
+<PageTitle>Benchmark Results</PageTitle>
+
+<div class="container-fluid">
+    @if (run is null)
+    {
+        <p>Loading...</p>
+        return;
+    }
+
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h4 class="mb-0">Run #@run.Id</h4>
+            <small class="text-muted">
+                Started @run.StartedAt.ToString("g") &mdash;
+                <span class="badge @StatusBadge(run.Status)">@run.Status</span>
+                &mdash; @run.CompletedConfigs / @run.TotalConfigs configs
+            </small>
+        </div>
+        <div>
+            <a href="/benchmark" class="btn btn-outline-secondary btn-sm">Back</a>
+            @if (run.Status == "Running")
+            {
+                <button class="btn btn-outline-primary btn-sm ms-1" @onclick="Refresh">Refresh</button>
+            }
+        </div>
+    </div>
+
+    @if (selectedResult is not null)
+    {
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between">
+                <strong>Detail View</strong>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="() => selectedResult = null">Close</button>
+            </div>
+            <div class="card-body" style="max-height: 70vh; overflow-y: auto;">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <h6>Question</h6>
+                        <p>@selectedResult.Question.Question</p>
+                        <h6>Reference Answer</h6>
+                        <p class="text-muted">@selectedResult.Question.ReferenceAnswer</p>
+                    </div>
+                    <div class="col-md-6">
+                        <h6>Generated Answer</h6>
+                        <p>@selectedResult.GeneratedAnswer</p>
+                        <h6>Retrieved Chunks</h6>
+                        <pre style="max-height: 200px; overflow-y: auto; font-size: 0.8em;">@selectedResult.RetrievedChunks</pre>
+                    </div>
+                </div>
+
+                <h6 class="mt-3">Scores</h6>
+                <table class="table table-sm table-bordered" style="max-width: 600px;">
+                    <thead><tr><th>Metric</th><th>LLM</th><th>Human Override</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td>Faithfulness</td>
+                            <td>@selectedResult.Faithfulness.ToString("F1")</td>
+                            <td><input type="number" class="form-control form-control-sm" min="1" max="5" step="0.5"
+                                       value="@selectedResult.HumanFaithfulness" @onchange="e => SetHumanScore(r => r.HumanFaithfulness = ParseNullable(e))" /></td>
+                        </tr>
+                        <tr>
+                            <td>Relevance</td>
+                            <td>@selectedResult.Relevance.ToString("F1")</td>
+                            <td><input type="number" class="form-control form-control-sm" min="1" max="5" step="0.5"
+                                       value="@selectedResult.HumanRelevance" @onchange="e => SetHumanScore(r => r.HumanRelevance = ParseNullable(e))" /></td>
+                        </tr>
+                        <tr>
+                            <td>Completeness</td>
+                            <td>@selectedResult.Completeness.ToString("F1")</td>
+                            <td><input type="number" class="form-control form-control-sm" min="1" max="5" step="0.5"
+                                       value="@selectedResult.HumanCompleteness" @onchange="e => SetHumanScore(r => r.HumanCompleteness = ParseNullable(e))" /></td>
+                        </tr>
+                        <tr>
+                            <td>Conciseness</td>
+                            <td>@selectedResult.Conciseness.ToString("F1")</td>
+                            <td><input type="number" class="form-control form-control-sm" min="1" max="5" step="0.5"
+                                       value="@selectedResult.HumanConciseness" @onchange="e => SetHumanScore(r => r.HumanConciseness = ParseNullable(e))" /></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    @if (configSummaries.Count > 0)
+    {
+        <h5>Config Comparison</h5>
+        <div class="table-responsive">
+            <table class="table table-sm table-striped table-hover">
+                <thead>
+                    <tr>
+                        <th style="cursor:pointer" @onclick='() => SortBy("config")'>Config</th>
+                        <th style="cursor:pointer" @onclick='() => SortBy("avg")'>Avg Score</th>
+                        <th style="cursor:pointer" @onclick='() => SortBy("faith")'>Faith.</th>
+                        <th style="cursor:pointer" @onclick='() => SortBy("rel")'>Rel.</th>
+                        <th style="cursor:pointer" @onclick='() => SortBy("comp")'>Comp.</th>
+                        <th style="cursor:pointer" @onclick='() => SortBy("conc")'>Conc.</th>
+                        <th style="cursor:pointer" @onclick='() => SortBy("latency")'>Avg Latency</th>
+                        <th style="cursor:pointer" @onclick='() => SortBy("tokens")'>Avg Tokens</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var s in SortedSummaries)
+                    {
+                        <tr style="cursor: pointer" @onclick="() => ExpandConfig(s.ConfigId)">
+                            <td><small>@s.Label</small></td>
+                            <td><strong>@s.AvgScore.ToString("F2")</strong></td>
+                            <td>@s.AvgFaithfulness.ToString("F2")</td>
+                            <td>@s.AvgRelevance.ToString("F2")</td>
+                            <td>@s.AvgCompleteness.ToString("F2")</td>
+                            <td>@s.AvgConciseness.ToString("F2")</td>
+                            <td>@s.AvgLatencyMs.ToString("F0") ms</td>
+                            <td>@s.AvgOutputTokens.ToString("F0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (expandedResults.Count > 0)
+    {
+        <h5 class="mt-3">Per-Question Results</h5>
+        <table class="table table-sm table-striped">
+            <thead>
+                <tr>
+                    <th>Question</th><th>Avg</th><th>Faith.</th><th>Rel.</th><th>Comp.</th><th>Conc.</th><th>Latency</th><th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in expandedResults)
+                {
+                    <tr>
+                        <td style="max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                            @r.Question.Question
+                        </td>
+                        <td><strong>@r.AverageScore.ToString("F1")</strong></td>
+                        <td>@r.EffectiveFaithfulness.ToString("F1")</td>
+                        <td>@r.EffectiveRelevance.ToString("F1")</td>
+                        <td>@r.EffectiveCompleteness.ToString("F1")</td>
+                        <td>@r.EffectiveConciseness.ToString("F1")</td>
+                        <td>@r.LatencyTotalMs ms</td>
+                        <td><button class="btn btn-sm btn-outline-info" @onclick="() => selectedResult = r">Detail</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    [Parameter] public int RunId { get; set; }
+
+    private BenchmarkRun? run;
+    private List<ConfigSummary> configSummaries = [];
+    private List<BenchmarkResult> expandedResults = [];
+    private BenchmarkResult? selectedResult;
+    private string sortColumn = "avg";
+    private bool sortDesc = true;
+
+    private record ConfigSummary(int ConfigId, string Label,
+        double AvgScore, double AvgFaithfulness, double AvgRelevance,
+        double AvgCompleteness, double AvgConciseness,
+        double AvgLatencyMs, double AvgOutputTokens);
+
+    protected override async Task OnInitializedAsync() => await LoadData();
+
+    private async Task LoadData()
+    {
+        run = await Db.BenchmarkRuns.AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Id == RunId);
+        if (run is null) return;
+
+        var results = await Db.BenchmarkResults
+            .Include(r => r.Config)
+            .Include(r => r.Question)
+            .Where(r => r.Config.RunId == RunId)
+            .ToListAsync();
+
+        configSummaries = results
+            .GroupBy(r => r.ConfigId)
+            .Select(g =>
+            {
+                var config = g.First().Config;
+                return new ConfigSummary(
+                    config.Id, config.DisplayLabel,
+                    g.Average(r => r.AverageScore),
+                    g.Average(r => r.EffectiveFaithfulness),
+                    g.Average(r => r.EffectiveRelevance),
+                    g.Average(r => r.EffectiveCompleteness),
+                    g.Average(r => r.EffectiveConciseness),
+                    g.Average(r => r.LatencyTotalMs),
+                    g.Average(r => r.OutputTokens));
+            })
+            .ToList();
+    }
+
+    private IEnumerable<ConfigSummary> SortedSummaries =>
+        sortColumn switch
+        {
+            "config" => sortDesc ? configSummaries.OrderByDescending(s => s.Label) : configSummaries.OrderBy(s => s.Label),
+            "faith" => sortDesc ? configSummaries.OrderByDescending(s => s.AvgFaithfulness) : configSummaries.OrderBy(s => s.AvgFaithfulness),
+            "rel" => sortDesc ? configSummaries.OrderByDescending(s => s.AvgRelevance) : configSummaries.OrderBy(s => s.AvgRelevance),
+            "comp" => sortDesc ? configSummaries.OrderByDescending(s => s.AvgCompleteness) : configSummaries.OrderBy(s => s.AvgCompleteness),
+            "conc" => sortDesc ? configSummaries.OrderByDescending(s => s.AvgConciseness) : configSummaries.OrderBy(s => s.AvgConciseness),
+            "latency" => sortDesc ? configSummaries.OrderByDescending(s => s.AvgLatencyMs) : configSummaries.OrderBy(s => s.AvgLatencyMs),
+            "tokens" => sortDesc ? configSummaries.OrderByDescending(s => s.AvgOutputTokens) : configSummaries.OrderBy(s => s.AvgOutputTokens),
+            _ => sortDesc ? configSummaries.OrderByDescending(s => s.AvgScore) : configSummaries.OrderBy(s => s.AvgScore),
+        };
+
+    private void SortBy(string column)
+    {
+        if (sortColumn == column) sortDesc = !sortDesc;
+        else { sortColumn = column; sortDesc = true; }
+    }
+
+    private async Task ExpandConfig(int configId)
+    {
+        expandedResults = await Db.BenchmarkResults
+            .Include(r => r.Question)
+            .Include(r => r.Config)
+            .Where(r => r.ConfigId == configId)
+            .OrderBy(r => r.QuestionId)
+            .ToListAsync();
+    }
+
+    private async Task Refresh() => await LoadData();
+
+    private async Task SetHumanScore(Action<BenchmarkResult> setter)
+    {
+        if (selectedResult is null) return;
+        var tracked = await Db.BenchmarkResults.FindAsync(selectedResult.Id);
+        if (tracked is null) return;
+        setter(tracked);
+        setter(selectedResult);
+        await Db.SaveChangesAsync();
+        await LoadData();
+    }
+
+    private static double? ParseNullable(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(val)) return null;
+        return double.TryParse(val, out var d) ? Math.Clamp(d, 1, 5) : null;
+    }
+
+    private static string StatusBadge(string status) => status switch
+    {
+        "Completed" => "bg-success",
+        "Running" => "bg-primary",
+        "Failed" => "bg-danger",
+        "Cancelled" => "bg-warning",
+        _ => "bg-secondary"
+    };
+}
